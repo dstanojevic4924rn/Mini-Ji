@@ -88,6 +88,24 @@ class TestGresaka(unittest.TestCase):
     def test_nezatvoren_string(self):
         self.proveri_gresku('ひょうじ("abc);', "Nezatvoren string")
 
+    def test_komentar_do_kraja_reda_se_preskace(self):
+        tokeni = lexiraj("せいすう x = 一; // ovo je komentar\nひょうじ(x);")
+        self.assertEqual(tokeni[4].tekst, ";")
+        self.assertEqual(tokeni[5].tekst, "ひょうじ")
+        self.assertEqual(tokeni[5].red, 2)
+
+    def test_komentar_u_poslednjem_redu_bez_novog_reda(self):
+        tokeni = lexiraj("せいすう x = 一; // kraj")
+        self.assertEqual(len(tokeni), 6)
+
+    def test_dve_kose_crte_u_stringu_nisu_komentar(self):
+        tokeni = lexiraj('ひょうじ("a // b");')
+        self.assertEqual(tokeni[2].vrednost, "a // b")
+
+    def test_jedna_kosa_crta_je_i_dalje_deljenje(self):
+        tokeni = lexiraj("x / y")
+        self.assertEqual(tokeni[1].tekst, "/")
+
     def test_nepoznat_znak(self):
         self.proveri_gresku("せいすう x = #;", "Nepoznat znak")
 

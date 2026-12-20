@@ -4,7 +4,7 @@ Opis Projekta i Kontrola Obima (Scope Control)
 
 **Naziv teme:** Japanski MiniC sa vizuelizacijom AST-a (MiniJI)
 **Tim:** Krstinja Kostic i Dimitrije Stanojevic
-**Cilj:** Implementacija kompajlera/interpretera za podskup C jezika (MiniC), ali sa ključnim rečima i tipovima podataka prevedenim na japanski (Hiragana/Katakana).
+**Cilj:** Implementacija kompajlera/interpretera za podskup C jezika (MiniC), ali sa ključnim rečima i tipovima podataka prevedenim na japanski (Hiragana).
 
 **Svesna inženjerska odluka (Kontrola obima):**
 - Zahtevamo razmake između tokena (umesto komplikovanog "longest match" bez razmaka) radi jednostavnije i stabilnije implementacije Lexer-a, zadržavajući pri tom multilingvalnu sintaksu i ispunjavajući zahtev teme za "promenom koja onemogućava lako razumevanje".

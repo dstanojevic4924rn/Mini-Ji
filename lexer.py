@@ -143,6 +143,8 @@ class Lexer:
             elif ch == "\n":
                 self.red += 1
                 self.pozicija += 1
+            elif self.kod[self.pozicija:self.pozicija + 2] == "//":
+                self._preskoci_komentar()
             elif ch == '"':
                 tokeni.append(self._procitaj_string())
             elif je_recni_znak(ch):
@@ -165,6 +167,11 @@ class Lexer:
                 raise GreskaLeksickeAnalize(f"Nepoznat znak: {ch!r}", self.red)
         tokeni.append(Token(Vrsta.KRAJ, "", red=self.red))
         return tokeni
+
+    def _preskoci_komentar(self):
+        # Komentar ide do kraja reda. Novi red ostaje, da se brojanje redova ne pokvari.
+        while self.pozicija < len(self.kod) and self.kod[self.pozicija] != "\n":
+            self.pozicija += 1
 
     def _procitaj_string(self) -> Token:
         red = self.red

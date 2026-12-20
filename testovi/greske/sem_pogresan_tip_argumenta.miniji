@@ -1,0 +1,5 @@
+せいすう dupliraj(せいすう n) {
+    もどす n * 二;
+}
+せいすう rez = dupliraj(三.一四);
+ひょうじ(rez);
