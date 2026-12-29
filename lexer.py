@@ -78,12 +78,10 @@ def izracunaj_broj(znakovi: str, red: int):
         if not razlomak or not all(je_cifra(z) for z in razlomak):
             raise GreskaLeksickeAnalize(
                 f"Neispravan decimalni deo broja: {znakovi}", red)
-        vrednost = float(_izracunaj_celobrojni_deo(celo, red))
-        imenilac = 1
-        for z in razlomak:
-            imenilac *= 10
-            vrednost += CIFRE[z] / imenilac
-        return vrednost
+        # Sastavi se decimalni zapis i jednom pozove float, pa je vrednost najbliži
+        # double. Cifra po cifra bi ostavila grešku u zapisu (十.一三 bi bilo 10.129999999999999).
+        cifre_razlomka = "".join(str(CIFRE[z]) for z in razlomak)
+        return float(f"{_izracunaj_celobrojni_deo(celo, red)}.{cifre_razlomka}")
     return _izracunaj_celobrojni_deo(znakovi, red)
 
 

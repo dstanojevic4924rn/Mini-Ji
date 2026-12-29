@@ -65,6 +65,12 @@ class TestBrojeva(unittest.TestCase):
         self.assertIsInstance(vrednosti_brojeva("三.一四")[0], float)
         self.assertIsInstance(vrednosti_brojeva("十")[0], int)
 
+    def test_decimalni_se_upisuju_tačno(self):
+        # vrednost je najbliži double, pa se štampa isto kao u izvornom kodu
+        self.assertEqual(str(vrednosti_brojeva("〇.一二")[0]), "0.12")
+        self.assertEqual(str(vrednosti_brojeva("十.一三")[0]), "10.13")
+        self.assertEqual(str(vrednosti_brojeva("二万五千.五")[0]), "25000.5")
+
 
 class TestGresaka(unittest.TestCase):
     def proveri_gresku(self, kod, deo_poruke):
