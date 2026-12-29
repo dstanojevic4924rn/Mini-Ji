@@ -9,6 +9,7 @@ NAZIVI_FAZA = {
     "leksicka": "Leksička analiza",
     "sintaksna": "Sintaksna analiza",
     "semanticka": "Semantička analiza",
+    "izvrsavanje": "Izvršavanje",
 }
 
 
@@ -59,7 +60,7 @@ def izvrsi_kod(kod: str):
 
 def main():
     if len(sys.argv) != 2:
-        print("Upotreba: python3 main.py <fajl.miniji>")
+        print("Upotreba: python3 main.py <fajl.miniji>", file=sys.stderr)
         sys.exit(1)
     try:
         with open(sys.argv[1], encoding="utf-8") as f:
@@ -68,9 +69,13 @@ def main():
         print(f"Fajl ne postoji: {sys.argv[1]}", file=sys.stderr)
         sys.exit(1)
 
-    faza, poruke = analiziraj_kod(kod)
+    faza, poruke, izlaz = izvrsi_kod(kod)
+    # Izlaz programa se štampa i kad program padne, jer je do greške stvarno odštampan.
+    # stdout se prazni pre grešaka, da redosled bude isti i kad je izlaz preusmeren.
+    for red in izlaz:
+        print(red)
+    sys.stdout.flush()
     if faza is None:
-        print("sve faze prošle bez grešaka")
         return
     print(f"GREŠKE ({NAZIVI_FAZA[faza]}):", file=sys.stderr)
     for poruka in poruke:

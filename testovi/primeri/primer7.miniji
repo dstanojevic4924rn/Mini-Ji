@@ -1,0 +1,3 @@
+くう はろー() {
+    ひょうじ("Hello from function");
+}
