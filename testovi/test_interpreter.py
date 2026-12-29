@@ -325,6 +325,67 @@ class TestFunkcija(unittest.TestCase):
         self.assertEqual(izlaz(kod), ["1", "2"])
 
 
+class TestRekurzije(unittest.TestCase):
+    FAKTORIJEL = ("せいすう かいじょう(せいすう n) {\n"
+                  "  もし (n <= 一) {\n    もどす 一;\n  }\n"
+                  "  もどす n * かいじょう(n - 一);\n"
+                  "}\n")
+    BROJI = ("せいすう broji(せいすう n) {\n"
+             "  もし (n == 〇) {\n    もどす 〇;\n  }\n"
+             "  もどす broji(n - 一) + 一;\n"
+             "}\n")
+    # Cela funkcija je u jednom redu, da greška previše duboke rekurzije sigurno javlja taj red.
+    BROJI_U_JEDNOM_REDU = ("せいすう broji(せいすう n) { もし (n == 〇) { もどす 〇; } "
+                           "もどす broji(n - 一); }\n")
+
+    def test_faktorijel(self):
+        kod = self.FAKTORIJEL + "ひょうじ(かいじょう(五));\nひょうじ(かいじょう(十));"
+        self.assertEqual(izlaz(kod), ["120", "3628800"])
+
+    def test_fibonaci(self):
+        kod = ("せいすう fib(せいすう n) {\n"
+               "  もし (n < 二) {\n    もどす n;\n  }\n"
+               "  もどす fib(n - 一) + fib(n - 二);\n"
+               "}\n"
+               "ひょうじ(fib(十));")
+        self.assertEqual(izlaz(kod), ["55"])
+
+    def test_uzajamna_rekurzija(self):
+        kod = ("ぶーる paran(せいすう n) {\n"
+               "  もし (n == 〇) {\n    もどす ただしい;\n  }\n"
+               "  もどす neparan(n - 一);\n"
+               "}\n"
+               "ぶーる neparan(せいすう n) {\n"
+               "  もし (n == 〇) {\n    もどす いつわり;\n  }\n"
+               "  もどす paran(n - 一);\n"
+               "}\n"
+               "ぶーる p = paran(七);\nぶーる q = paran(十);\nひょうじ(p);\nひょうじ(q);")
+        self.assertEqual(izlaz(kod), ["いつわり", "ただしい"])
+
+    def test_dubina_500_prolazi(self):
+        self.assertEqual(izlaz(self.BROJI + "ひょうじ(broji(五百));"), ["500"])
+
+    def test_previse_duboka_rekurzija_je_greska(self):
+        kod = ('ひょうじ("pre");\n' + self.BROJI_U_JEDNOM_REDU +
+               "ひょうじ(broji(九万九千九百九十九));")
+        poruka, redovi = greska_izvrsavanja(kod)
+        self.assertIn("Previše duboka rekurzija (red 2)", poruka)
+        self.assertEqual(redovi, ["pre"])
+
+    def test_pythonov_limit_se_vraca_posle_izvrsavanja(self):
+        # Limit se postavlja na poznatu vrednost, jer ga je neki raniji test možda već
+        # promenio, pa bi poređenje sa vrednošću sa početka testa prolazilo i bez vraćanja.
+        pocetno = sys.getrecursionlimit()
+        sys.setrecursionlimit(1000)
+        try:
+            izvrsi_kod(self.BROJI_U_JEDNOM_REDU + "ひょうじ(broji(九万九千九百九十九));")
+            self.assertEqual(sys.getrecursionlimit(), 1000)
+            izvrsi_kod(self.BROJI_U_JEDNOM_REDU + "ひょうじ(broji(三));")
+            self.assertEqual(sys.getrecursionlimit(), 1000)
+        finally:
+            sys.setrecursionlimit(pocetno)
+
+
 class TestPromenljivihBezVrednosti(unittest.TestCase):
     def test_citanje_bez_vrednosti_je_greska(self):
         poruka, redovi = greska_izvrsavanja("せいすう a;\nひょうじ(a);")

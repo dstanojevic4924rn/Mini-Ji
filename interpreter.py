@@ -1,3 +1,5 @@
+import sys
+
 from cvorovi import (Assign, BinaryExpr, Block, CallExpr, ForStmt, FunctionDecl,
                      IfStmt, Literal, PrintStmt, ReturnStmt, UnaryExpr, VarDecl,
                      Variable, WhileStmt)
@@ -13,6 +15,11 @@ IZRAZI_SA_TIPOM = (BinaryExpr, UnaryExpr, Variable, CallExpr)
 # Vrednost promenljive koja je deklarisana, a nema inicijalizator. Poseban objekat,
 # da se ne pobrka ni sa jednom pravom vrednošću.
 BEZ_VREDNOSTI = object()
+
+# Pythonovo ograničenje rekurzije za vreme izvršavanja. Svaki poziv u MiniJI troši oko pet
+# Pythonovih okvira, pa podrazumevanih 1000 dozvoljava oko 200 nivoa rekurzije, a 10000
+# oko 2000.
+OGRANICENJE_REKURSIJE = 10_000
 
 
 class GreskaIzvrsavanja(Exception):
@@ -46,6 +53,7 @@ class Interpreter:
         self.slojevi = []       # stek rečnika ime -> vrednost, poslednji je trenutni blok
         self.funkcije = {}      # ime -> FunctionDecl, za sve funkcije u programu
         self.izlaz = []         # redovi koje je ispisao ひょうじ
+        self.red = 1            # red čvora koji se poslednji počeo izvršavati
         # Za svaki tip čvora jedna metoda koja ga obrađuje.
         self.metode = {
             VarDecl: self.izvrsi_deklaraciju,
@@ -74,13 +82,22 @@ class Interpreter:
         for stavka in program.stavke:
             if isinstance(stavka, FunctionDecl):
                 self.funkcije[stavka.ime] = stavka
-        for stavka in program.stavke:
-            if not isinstance(stavka, FunctionDecl):
-                self.izvrsi_cvor(stavka)
+        staro_ogranicenje = sys.getrecursionlimit()
+        sys.setrecursionlimit(max(staro_ogranicenje, OGRANICENJE_REKURSIJE))
+        try:
+            for stavka in program.stavke:
+                if not isinstance(stavka, FunctionDecl):
+                    self.izvrsi_cvor(stavka)
+        except RecursionError:
+            # Broj reda je red poslednjeg čvora koji se počeo izvršavati.
+            raise GreskaIzvrsavanja("Previše duboka rekurzija", self.red) from None
+        finally:
+            sys.setrecursionlimit(staro_ogranicenje)
         return self.izlaz
 
     def izvrsi_cvor(self, cvor):
         # Zove metodu za dati čvor. Za izraze vraća vrednost izraza.
+        self.red = cvor.red
         vrednost = self.metode[type(cvor)](cvor)
         # int dodeljen float promenljivoj je od čitanja float, kao i njen statički tip.
         if type(cvor) in IZRAZI_SA_TIPOM and cvor.tip == "FLOAT" and type(vrednost) is int:
