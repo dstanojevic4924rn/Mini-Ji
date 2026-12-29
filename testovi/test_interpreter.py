@@ -242,6 +242,89 @@ class TestPetlji(unittest.TestCase):
         self.assertEqual(redovi, [])
 
 
+class TestFunkcija(unittest.TestCase):
+    def test_poziv_kao_naredba(self):
+        kod = 'くう はろー() {\n  ひょうじ("zdravo");\n}\nはろー();'
+        self.assertEqual(izlaz(kod), ["zdravo"])
+
+    def test_poziv_u_izrazu(self):
+        kod = ("せいすう saberi(せいすう a, せいすう b) {\n  もどす a + b;\n}\n"
+               "せいすう rez = saberi(二, 三) * 二;\nひょうじ(rez);")
+        self.assertEqual(izlaz(kod), ["10"])
+
+    def test_poziv_pre_deklaracije(self):
+        kod = 'はろー();\nくう はろー() {\n  ひょうじ("zdravo");\n}'
+        self.assertEqual(izlaz(kod), ["zdravo"])
+
+    def test_int_argument_u_float_parametar(self):
+        kod = "じっすう pola(じっすう a) {\n  ひょうじ(a);\n  もどす a / 二;\n}\nひょうじ(pola(五));"
+        self.assertEqual(izlaz(kod), ["5.0", "2.5"])
+
+    def test_parametar_zaklanja_globalnu_promenljivu(self):
+        kod = "せいすう a = 五;\nくう f(せいすう a) {\n  ひょうじ(a);\n}\nf(七);\nひょうじ(a);"
+        self.assertEqual(izlaz(kod), ["7", "5"])
+
+    def test_lokalne_promenljive_ne_diraju_iste_u_pozivaocu(self):
+        kod = ("せいすう a = 一;\nくう f(せいすう a) {\n  a = 十;\n  せいすう b = 百;\n}\n"
+               "f(五);\nひょうじ(a);")
+        self.assertEqual(izlaz(kod), ["1"])
+
+    def test_funkcija_menja_globalnu_promenljivu(self):
+        kod = ("せいすう brojac = 〇;\nくう uvecaj() {\n  brojac = brojac + 一;\n}\n"
+               "uvecaj();\nuvecaj();\nひょうじ(brojac);")
+        self.assertEqual(izlaz(kod), ["2"])
+
+    def test_funkcija_ne_vidi_lokalne_promenljive_pozivaoca(self):
+        kod = ("せいすう a = 一;\n"
+               "せいすう unutrasnja() {\n  もどす a;\n}\n"
+               "せいすう spoljasnja(せいすう a) {\n  もどす unutrasnja();\n}\n"
+               "ひょうじ(spoljasnja(五));")
+        self.assertEqual(izlaz(kod), ["1"])
+
+    def test_funkcija_ne_vidi_promenljivu_iz_bloka_pozivaoca(self):
+        kod = ("せいすう g = 一;\n"
+               "せいすう f() {\n  もどす g;\n}\n"
+               "{\n  せいすう g = 二;\n  ひょうじ(f());\n}")
+        self.assertEqual(izlaz(kod), ["1"])
+
+    def test_modos_iz_petlje_zavrsava_funkciju(self):
+        kod = ("せいすう prvi() {\n"
+               "  について (せいすう i = 〇; i < 十; i = i + 一) {\n"
+               "    もし (i == 三) {\n      もどす i;\n    }\n"
+               "  }\n"
+               "  もどす -一;\n"
+               "}\n"
+               "ひょうじ(prvi());")
+        self.assertEqual(izlaz(kod), ["3"])
+
+    def test_modos_iz_ugnjezdjenog_bloka_preskace_ostatak_tela(self):
+        kod = ('くう f() {\n  {\n    {\n      もどす;\n    }\n  }\n  ひょうじ("preskočeno");\n}\n'
+               'f();\nひょうじ("kraj");')
+        self.assertEqual(izlaz(kod), ["kraj"])
+
+    def test_void_funkcija_sa_modos_bez_izraza(self):
+        kod = ('くう f(せいすう n) {\n'
+               '  もし (n > 〇) {\n    ひょうじ("ima");\n    もどす;\n  }\n'
+               '  ひょうじ("nema");\n'
+               '}\n'
+               'f(一);\nf(〇);')
+        self.assertEqual(izlaz(kod), ["ima", "nema"])
+
+    def test_kraci_spoj_ne_zove_funkciju(self):
+        kod = ('ぶーる stampaj() {\n  ひょうじ("zvana");\n  もどす ただしい;\n}\n'
+               "ぶーる a = いつわり && stampaj();\n"
+               "ぶーる b = ただしい || stampaj();\n"
+               "ぶーる c = ただしい && stampaj();\n"
+               "ひょうじ(a);\nひょうじ(b);\nひょうじ(c);")
+        self.assertEqual(izlaz(kod), ["zvana", "いつわり", "ただしい", "ただしい"])
+
+    def test_argumenti_se_racunaju_sleva_nadesno(self):
+        kod = ('せいすう stampaj(せいすう vrednost) {\n  ひょうじ(vrednost);\n  もどす vrednost;\n}\n'
+               "せいすう saberi(せいすう a, せいすう b) {\n  もどす a + b;\n}\n"
+               "saberi(stampaj(一), stampaj(二));")
+        self.assertEqual(izlaz(kod), ["1", "2"])
+
+
 class TestPromenljivihBezVrednosti(unittest.TestCase):
     def test_citanje_bez_vrednosti_je_greska(self):
         poruka, redovi = greska_izvrsavanja("せいすう a;\nひょうじ(a);")
@@ -315,6 +398,29 @@ class TestNisiUUslovu(unittest.TestCase):
         poruka, redovi = greska_izvrsavanja("ぶーる b = なし;\nについて (; b; ) {\n}")
         self.assertIn("Uslov u naredbi 'について' ima vrednost なし (red 2)", poruka)
         self.assertEqual(redovi, [])
+
+
+class TestGresakaFunkcija(unittest.TestCase):
+    def test_nedostajuci_modos(self):
+        kod = ('せいすう f() {\n  ひょうじ("u f");\n}\n'
+               'ひょうじ("pre");\nせいすう a = f();\nひょうじ(a);')
+        poruka, redovi = greska_izvrsavanja(kod)
+        self.assertIn("Funkcija 'f' se završila bez naredbe 'もどす' (red 1)", poruka)
+        self.assertEqual(redovi, ["pre", "u f"])
+
+    def test_nedostajuci_modos_samo_kad_se_taj_put_predje(self):
+        kod = ("せいすう f(せいすう n) {\n  もし (n > 〇) {\n    もどす n;\n  }\n}\n"
+               "ひょうじ(f(五));\nひょうじ(f(〇));")
+        poruka, redovi = greska_izvrsavanja(kod)
+        self.assertIn("Funkcija 'f' se završila bez naredbe 'もどす' (red 1)", poruka)
+        self.assertEqual(redovi, ["5"])
+
+    def test_greska_u_funkciji_javlja_red_u_funkciji(self):
+        kod = ('くう podeli(せいすう a) {\n  ひょうじ(a / 〇);\n}\n'
+               'ひょうじ("pre");\npodeli(五);')
+        poruka, redovi = greska_izvrsavanja(kod)
+        self.assertIn("Deljenje nulom (red 2)", poruka)
+        self.assertEqual(redovi, ["pre"])
 
 
 class TestPovezivanjaSaAnalizom(unittest.TestCase):

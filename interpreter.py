@@ -1,5 +1,6 @@
-from cvorovi import (Assign, BinaryExpr, Block, CallExpr, ForStmt, IfStmt, Literal,
-                     PrintStmt, UnaryExpr, VarDecl, Variable, WhileStmt)
+from cvorovi import (Assign, BinaryExpr, Block, CallExpr, ForStmt, FunctionDecl,
+                     IfStmt, Literal, PrintStmt, ReturnStmt, UnaryExpr, VarDecl,
+                     Variable, WhileStmt)
 
 # Interpreter radi nad stablom posle semantičke analize, pa računa na to da su imena
 # deklarisana i da se tipovi poklapaju. Tip izraza čita iz polja tip, koje je upisala
@@ -21,6 +22,14 @@ class GreskaIzvrsavanja(Exception):
         self.red = red
 
 
+class _Povratak(Exception):
+    # Signal da je izvršena naredba もどす. Nosi vraćenu vrednost, a hvata se u pozivu
+    # funkcije, pa もどす iz ugnježđenog bloka ili petlje odmah završava funkciju.
+    def __init__(self, vrednost):
+        super().__init__()
+        self.vrednost = vrednost
+
+
 def formatiraj(vrednost):
     # Pretvara vrednost u tekst koji ispisuje ひょうじ.
     if vrednost is True:
@@ -35,6 +44,7 @@ def formatiraj(vrednost):
 class Interpreter:
     def __init__(self):
         self.slojevi = []       # stek rečnika ime -> vrednost, poslednji je trenutni blok
+        self.funkcije = {}      # ime -> FunctionDecl, za sve funkcije u programu
         self.izlaz = []         # redovi koje je ispisao ひょうじ
         # Za svaki tip čvora jedna metoda koja ga obrađuje.
         self.metode = {
@@ -43,21 +53,30 @@ class Interpreter:
             IfStmt: self.izvrsi_if,
             WhileStmt: self.izvrsi_while,
             ForStmt: self.izvrsi_for,
-            Block: self.izvrsi_blok,
             PrintStmt: self.izvrsi_print,
+            ReturnStmt: self.izvrsi_return,
+            Block: self.izvrsi_blok,
             BinaryExpr: self.izvrsi_binarni,
             UnaryExpr: self.izvrsi_unarni,
             Literal: self.izvrsi_literal,
             Variable: self.izvrsi_promenljivu,
+            CallExpr: self.izvrsi_poziv,
         }
 
     def izvrsi(self, program):
         # Izvršava program i vraća listu štampanih redova. Lista ostaje i u polju izlaz,
         # pa se vidi šta je odštampano i kad izvršavanje padne.
         self.slojevi = [{}]
+        self.funkcije = {}
         self.izlaz = []
+        # Prvi prolaz upiše sve funkcije, pa svaka može da se pozove i pre svoje deklaracije.
+        # Drugi prolaz izvršava naredbe na vrhu redom kojim stoje u fajlu.
         for stavka in program.stavke:
-            self.izvrsi_cvor(stavka)
+            if isinstance(stavka, FunctionDecl):
+                self.funkcije[stavka.ime] = stavka
+        for stavka in program.stavke:
+            if not isinstance(stavka, FunctionDecl):
+                self.izvrsi_cvor(stavka)
         return self.izlaz
 
     def izvrsi_cvor(self, cvor):
@@ -142,6 +161,12 @@ class Interpreter:
     def izvrsi_print(self, naredba):
         self.izlaz.append(formatiraj(self.izvrsi_cvor(naredba.izraz)))
 
+    def izvrsi_return(self, naredba):
+        vrednost = None
+        if naredba.izraz is not None:
+            vrednost = self.izvrsi_cvor(naredba.izraz)
+        raise _Povratak(vrednost)
+
     # Izrazi, svaki vraća vrednost
 
     def izvrsi_binarni(self, izraz):
@@ -215,3 +240,31 @@ class Interpreter:
                 f"Promenljiva '{promenljiva.ime}' nema dodeljenu vrednost",
                 promenljiva.red)
         return vrednost
+
+    def izvrsi_poziv(self, poziv):
+        # Argumenti se računaju sleva nadesno, u slojevima pozivaoca.
+        argumenti = []
+        for argument in poziv.argumenti:
+            argumenti.append(self.izvrsi_cvor(argument))
+        return self.pozovi_funkciju(self.funkcije[poziv.ime], argumenti)
+
+    def pozovi_funkciju(self, funkcija, argumenti):
+        # Nov stek slojeva: globalni sloj i jedan sloj za parametre i lokalne promenljive.
+        # Lokalne promenljive pozivaoca ostaju van domašaja, kao u C-u. Telo se izvršava
+        # direktno, bez dodatnog sloja, jer parametri i lokalne promenljive dele isti sloj.
+        spoljasnji_slojevi = self.slojevi
+        self.slojevi = [spoljasnji_slojevi[0], {}]
+        try:
+            for (_, ime), vrednost in zip(funkcija.parametri, argumenti):
+                self.slojevi[-1][ime] = vrednost
+            for naredba in funkcija.telo.naredbe:
+                self.izvrsi_cvor(naredba)
+        except _Povratak as povratak:
+            return povratak.vrednost
+        finally:
+            self.slojevi = spoljasnji_slojevi
+        # Telo je prošlo do kraja bez もどす. Void funkcija sme, a ostale ne.
+        if funkcija.povratni_tip == "VOID":
+            return None
+        raise GreskaIzvrsavanja(
+            f"Funkcija '{funkcija.ime}' se završila bez naredbe 'もどす'", funkcija.red)
