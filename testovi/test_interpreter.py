@@ -75,6 +75,68 @@ class TestDosega(unittest.TestCase):
         self.assertEqual(izlaz(kod), ["3"])
 
 
+class TestAritmetike(unittest.TestCase):
+    def test_sabiranje_oduzimanje_mnozenje(self):
+        kod = "せいすう a = 一 + 二 * 三;\nひょうじ(a);\nひょうじ(十 - 四);"
+        self.assertEqual(izlaz(kod), ["7", "6"])
+
+    def test_int_u_float_u_aritmetici(self):
+        kod = "ひょうじ(一 + 二.五);\nひょうじ(三 * 二.五);"
+        self.assertEqual(izlaz(kod), ["3.5", "7.5"])
+
+    def test_celobrojno_deljenje(self):
+        self.assertEqual(izlaz("ひょうじ(七 / 二);"), ["3"])
+
+    def test_celobrojno_deljenje_odseca_ka_nuli(self):
+        kod = "ひょうじ(-七 / 二);\nひょうじ(七 / -二);\nひょうじ(-七 / -二);"
+        self.assertEqual(izlaz(kod), ["-3", "-3", "3"])
+
+    def test_deljenje_sa_float(self):
+        kod = "ひょうじ(七 / 二.五);\nひょうじ(一 / 四.〇);\nじっすう a = 二;\nひょうじ(a / 四);"
+        self.assertEqual(izlaz(kod), ["2.8", "0.25", "0.5"])
+
+
+class TestPoredjenja(unittest.TestCase):
+    def test_poredjenje_brojeva(self):
+        kod = ("ぶーる a = 三 < 五;\nぶーる b = 三 > 五;\nぶーる c = 三 <= 三;\n"
+               "ぶーる d = 三 >= 四;\nひょうじ(a);\nひょうじ(b);\nひょうじ(c);\nひょうじ(d);")
+        self.assertEqual(izlaz(kod), ["ただしい", "いつわり", "ただしい", "いつわり"])
+
+    def test_jednakost_i_razlicitost_brojeva(self):
+        kod = ("ぶーる a = 三 == 三;\nぶーる b = 三 != 三;\nぶーる c = 二 == 二.〇;\n"
+               "ぶーる d = 二.五 != 二.五;\nひょうじ(a);\nひょうじ(b);\nひょうじ(c);\nひょうじ(d);")
+        self.assertEqual(izlaz(kod), ["ただしい", "いつわり", "ただしい", "いつわり"])
+
+    def test_jednakost_sa_nisi(self):
+        kod = ("せいすう a = なし;\nぶーる b = a == なし;\nぶーる c = なし != a;\n"
+               "ひょうじ(b);\nひょうじ(c);\na = 五;\nぶーる d = a == なし;\n"
+               "ぶーる e = a != なし;\nひょうじ(d);\nひょうじ(e);")
+        self.assertEqual(izlaz(kod), ["ただしい", "いつわり", "いつわり", "ただしい"])
+
+
+class TestLogike(unittest.TestCase):
+    def test_logicki_operatori(self):
+        kod = ("ぶーる a = ただしい && いつわり;\nぶーる b = ただしい || いつわり;\n"
+               "ぶーる c = ただしい && ただしい;\nぶーる d = いつわり || いつわり;\n"
+               "ひょうじ(a);\nひょうじ(b);\nひょうじ(c);\nひょうじ(d);")
+        self.assertEqual(izlaz(kod), ["いつわり", "ただしい", "ただしい", "いつわり"])
+
+    def test_preskoceni_operand_se_ne_proverava(self):
+        # いつわり već odlučuje rezultat logičkog "i", pa se desni operand uopšte ne dira.
+        kod = "ぶーる b = なし;\nぶーる a = いつわり && b;\nひょうじ(a);"
+        self.assertEqual(izlaz(kod), ["いつわり"])
+
+
+class TestUnarnihOperatora(unittest.TestCase):
+    def test_unarni_minus(self):
+        kod = "せいすう a = -五;\nじっすう b = -二.五;\nひょうじ(a);\nひょうじ(b);\nひょうじ(- -三);"
+        self.assertEqual(izlaz(kod), ["-5", "-2.5", "3"])
+
+    def test_negacija(self):
+        kod = "ぶーる a = !ただしい;\nひょうじ(a);\nひょうじ(!a);"
+        self.assertEqual(izlaz(kod), ["いつわり", "ただしい"])
+
+
 class TestPromenljivihBezVrednosti(unittest.TestCase):
     def test_citanje_bez_vrednosti_je_greska(self):
         poruka, redovi = greska_izvrsavanja("せいすう a;\nひょうじ(a);")
@@ -92,6 +154,42 @@ class TestPromenljivihBezVrednosti(unittest.TestCase):
     def test_u_inicijalizatoru_druge_promenljive(self):
         poruka, redovi = greska_izvrsavanja("せいすう a;\nせいすう b = a;\nひょうじ(b);")
         self.assertIn("'a' nema dodeljenu vrednost (red 2)", poruka)
+
+
+class TestGresakaURacunu(unittest.TestCase):
+    def test_deljenje_nulom(self):
+        kod = 'ひょうじ("pre");\nせいすう a = 一 / 〇;\nひょうじ("posle");'
+        poruka, redovi = greska_izvrsavanja(kod)
+        self.assertIn("Deljenje nulom (red 2)", poruka)
+        self.assertEqual(redovi, ["pre"])
+
+    def test_deljenje_nulom_iz_promenljive(self):
+        poruka, _ = greska_izvrsavanja("せいすう a = 〇;\nせいすう b = 五 / a;")
+        self.assertIn("Deljenje nulom (red 2)", poruka)
+
+    def test_deljenje_float_nulom(self):
+        poruka, _ = greska_izvrsavanja("じっすう a = 一 / 〇.〇;")
+        self.assertIn("Deljenje nulom (red 1)", poruka)
+
+    def test_nisi_u_sabiranju(self):
+        kod = 'せいすう a = なし;\nひょうじ("pre");\nひょうじ(a + 一);'
+        poruka, redovi = greska_izvrsavanja(kod)
+        self.assertIn("Operator '+' ne radi sa vrednošću なし (red 3)", poruka)
+        self.assertEqual(redovi, ["pre"])
+
+    def test_nisi_u_poredjenju(self):
+        poruka, _ = greska_izvrsavanja("せいすう a = なし;\nひょうじ(a < 一);")
+        self.assertIn("Operator '<' ne radi sa vrednošću なし (red 2)", poruka)
+
+    def test_nisi_u_logici(self):
+        poruka, _ = greska_izvrsavanja("ぶーる b = なし;\nひょうじ(b && ただしい);")
+        self.assertIn("Operator '&&' ne radi sa vrednošću なし (red 2)", poruka)
+
+    def test_nisi_u_unarnom_izrazu(self):
+        poruka, _ = greska_izvrsavanja("せいすう a = なし;\nひょうじ(-a);")
+        self.assertIn("Operator '-' ne radi sa vrednošću なし (red 2)", poruka)
+        poruka, _ = greska_izvrsavanja("ぶーる b = なし;\nひょうじ(!b);")
+        self.assertIn("Operator '!' ne radi sa vrednošću なし (red 2)", poruka)
 
 
 class TestPovezivanjaSaAnalizom(unittest.TestCase):

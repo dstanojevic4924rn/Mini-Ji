@@ -42,6 +42,8 @@ class Interpreter:
             Assign: self.izvrsi_dodelu,
             Block: self.izvrsi_blok,
             PrintStmt: self.izvrsi_print,
+            BinaryExpr: self.izvrsi_binarni,
+            UnaryExpr: self.izvrsi_unarni,
             Literal: self.izvrsi_literal,
             Variable: self.izvrsi_promenljivu,
         }
@@ -78,6 +80,13 @@ class Interpreter:
             if ime in sloj:
                 return sloj
 
+    def proveri_operand(self, vrednost, izraz):
+        # Semantička analiza dozvoljava da なし završi u promenljivoj bilo kog tipa,
+        # pa se ovde proverava da takva vrednost ne uđe u računanje.
+        if vrednost is None:
+            raise GreskaIzvrsavanja(
+                f"Operator '{izraz.operator}' ne radi sa vrednošću なし", izraz.red)
+
     # Naredbe
 
     def izvrsi_deklaraciju(self, deklaracija):
@@ -101,6 +110,66 @@ class Interpreter:
         self.izlaz.append(formatiraj(self.izvrsi_cvor(naredba.izraz)))
 
     # Izrazi, svaki vraća vrednost
+
+    def izvrsi_binarni(self, izraz):
+        # Levi operand se računa pre desnog, osim u logičkim izrazima sa kraćim spojem.
+        operator = izraz.operator
+        levo = self.izvrsi_cvor(izraz.levo)
+        if operator in ("&&", "||"):
+            return self.izvrsi_logicki(izraz, levo)
+        desno = self.izvrsi_cvor(izraz.desno)
+        if operator == "==":
+            # なし sme da stoji sa jedne strane jednakosti, pa se operandi ne proveravaju.
+            return levo == desno
+        if operator == "!=":
+            return levo != desno
+        self.proveri_operand(levo, izraz)
+        self.proveri_operand(desno, izraz)
+        if operator == "+":
+            return levo + desno
+        if operator == "-":
+            return levo - desno
+        if operator == "*":
+            return levo * desno
+        if operator == "/":
+            return self.podeli(izraz, levo, desno)
+        if operator == "<":
+            return levo < desno
+        if operator == ">":
+            return levo > desno
+        if operator == "<=":
+            return levo <= desno
+        return levo >= desno
+
+    def izvrsi_logicki(self, izraz, levo):
+        # Kraći spoj kao u C-u: desni operand se ne računa kad levi već odlučuje rezultat.
+        self.proveri_operand(levo, izraz)
+        if izraz.operator == "&&" and not levo:
+            return levo
+        if izraz.operator == "||" and levo:
+            return levo
+        desno = self.izvrsi_cvor(izraz.desno)
+        self.proveri_operand(desno, izraz)
+        return desno
+
+    def podeli(self, izraz, levo, desno):
+        if desno == 0:
+            raise GreskaIzvrsavanja("Deljenje nulom", izraz.red)
+        if izraz.tip != "INT":
+            return levo / desno
+        # Celobrojno deljenje odseca ka nuli kao u C-u. Pythonov // bi za negativne brojeve
+        # zaokružio ka minus beskonačnosti, pa bi -7 / 2 dalo -4.
+        kolicnik = abs(levo) // abs(desno)
+        if (levo < 0) != (desno < 0):
+            return -kolicnik
+        return kolicnik
+
+    def izvrsi_unarni(self, izraz):
+        vrednost = self.izvrsi_cvor(izraz.operand)
+        self.proveri_operand(vrednost, izraz)
+        if izraz.operator == "-":
+            return -vrednost
+        return not vrednost
 
     def izvrsi_literal(self, literal):
         # Vrednost literala je već u obliku u kom se računa: 5, 3.14, True, "x" ili None.
