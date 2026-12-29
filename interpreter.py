@@ -1,5 +1,5 @@
-from cvorovi import (Assign, BinaryExpr, Block, CallExpr, Literal, PrintStmt,
-                     UnaryExpr, VarDecl, Variable)
+from cvorovi import (Assign, BinaryExpr, Block, CallExpr, ForStmt, IfStmt, Literal,
+                     PrintStmt, UnaryExpr, VarDecl, Variable, WhileStmt)
 
 # Interpreter radi nad stablom posle semantičke analize, pa računa na to da su imena
 # deklarisana i da se tipovi poklapaju. Tip izraza čita iz polja tip, koje je upisala
@@ -40,6 +40,9 @@ class Interpreter:
         self.metode = {
             VarDecl: self.izvrsi_deklaraciju,
             Assign: self.izvrsi_dodelu,
+            IfStmt: self.izvrsi_if,
+            WhileStmt: self.izvrsi_while,
+            ForStmt: self.izvrsi_for,
             Block: self.izvrsi_blok,
             PrintStmt: self.izvrsi_print,
             BinaryExpr: self.izvrsi_binarni,
@@ -87,6 +90,14 @@ class Interpreter:
             raise GreskaIzvrsavanja(
                 f"Operator '{izraz.operator}' ne radi sa vrednošću なし", izraz.red)
 
+    def proveri_uslov(self, uslov, naziv: str, red: int):
+        # Računa uslov naredbe i vraća True ili False. Vrednost なし ne može da odluči
+        # grananje, isto kao što semantička analiza ne dozvoljava なし za uslov.
+        vrednost = self.izvrsi_cvor(uslov)
+        if vrednost is None:
+            raise GreskaIzvrsavanja(f"Uslov u naredbi '{naziv}' ima vrednost なし", red)
+        return vrednost
+
     # Naredbe
 
     def izvrsi_deklaraciju(self, deklaracija):
@@ -99,6 +110,28 @@ class Interpreter:
         vrednost = self.izvrsi_cvor(dodela.vrednost)
         # Menja se sloj u kom je ime deklarisano, a ne uvek najdublji.
         self.nadji_sloj(dodela.ime)[dodela.ime] = vrednost
+
+    def izvrsi_if(self, naredba):
+        if self.proveri_uslov(naredba.uslov, "もし", naredba.red):
+            self.izvrsi_cvor(naredba.then_blok)
+        elif naredba.else_blok is not None:
+            self.izvrsi_cvor(naredba.else_blok)
+
+    def izvrsi_while(self, naredba):
+        while self.proveri_uslov(naredba.uslov, "するあいだ", naredba.red):
+            self.izvrsi_cvor(naredba.telo)
+
+    def izvrsi_for(self, naredba):
+        # Promenljiva iz zaglavlja živi u svom sloju. Telo je blok, pa u svakoj iteraciji
+        # dobija nov sloj, kao i svaki blok.
+        self.novi_sloj()
+        if naredba.inicijalizacija is not None:
+            self.izvrsi_cvor(naredba.inicijalizacija)
+        while naredba.uslov is None or self.proveri_uslov(naredba.uslov, "について", naredba.red):
+            self.izvrsi_cvor(naredba.telo)
+            if naredba.korak is not None:
+                self.izvrsi_cvor(naredba.korak)
+        self.skini_sloj()
 
     def izvrsi_blok(self, blok):
         self.novi_sloj()

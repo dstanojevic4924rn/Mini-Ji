@@ -137,6 +137,111 @@ class TestUnarnihOperatora(unittest.TestCase):
         self.assertEqual(izlaz(kod), ["いつわり", "ただしい"])
 
 
+class TestGrananja(unittest.TestCase):
+    def test_if_kad_je_uslov_istinit(self):
+        kod = 'せいすう a = 五;\nもし (a > 三) {\n  ひょうじ("veće");\n}\nひょうじ("kraj");'
+        self.assertEqual(izlaz(kod), ["veće", "kraj"])
+
+    def test_if_kad_uslov_nije_istinit(self):
+        kod = 'せいすう a = 二;\nもし (a > 三) {\n  ひょうじ("veće");\n}\nひょうじ("kraj");'
+        self.assertEqual(izlaz(kod), ["kraj"])
+
+    def test_if_else(self):
+        kod = ('せいすう a = 二;\nもし (a > 三) {\n  ひょうじ("veće");\n'
+               '} でなければ {\n  ひょうじ("manje");\n}')
+        self.assertEqual(izlaz(kod), ["manje"])
+
+    def test_else_if_lanac(self):
+        kod = ("せいすう x = 三;\n"
+               'もし (x > 五) { ひょうじ("prvi"); }\n'
+               'でなければ もし (x > 二) { ひょうじ("drugi"); }\n'
+               'でなければ { ひょうじ("treći"); }')
+        self.assertEqual(izlaz(kod), ["drugi"])
+
+    def test_else_if_lanac_se_zavrsava_poslednjim_else(self):
+        kod = ("せいすう x = 一;\n"
+               'もし (x > 五) { ひょうじ("prvi"); }\n'
+               'でなければ もし (x > 二) { ひょうじ("drugi"); }\n'
+               'でなければ { ひょうじ("treći"); }')
+        self.assertEqual(izlaz(kod), ["treći"])
+
+    def test_else_if_lanac_bez_poslednjeg_else(self):
+        kod = ("せいすう x = 一;\n"
+               'もし (x > 五) { ひょうじ("prvi"); }\n'
+               'でなければ もし (x > 二) { ひょうじ("drugi"); }\n'
+               'ひょうじ("kraj");')
+        self.assertEqual(izlaz(kod), ["kraj"])
+
+    def test_ugnjezdjeni_if(self):
+        kod = ('せいすう a = 五;\nぶーる b = いつわり;\nもし (a > 三) {\n'
+               '  もし (b) {\n    ひょうじ("oboje");\n'
+               '  } でなければ {\n    ひょうじ("samo a");\n  }\n}\n'
+               'ひょうじ("kraj");')
+        self.assertEqual(izlaz(kod), ["samo a", "kraj"])
+
+    def test_dodela_u_if_bloku_menja_spoljasnju_promenljivu(self):
+        kod = "せいすう a = 一;\nもし (ただしい) {\n  a = 二;\n}\nひょうじ(a);"
+        self.assertEqual(izlaz(kod), ["2"])
+
+
+class TestPetlji(unittest.TestCase):
+    def test_while_broji(self):
+        kod = "せいすう i = 〇;\nするあいだ (i < 三) {\n  ひょうじ(i);\n  i = i + 一;\n}"
+        self.assertEqual(izlaz(kod), ["0", "1", "2"])
+
+    def test_while_sa_nula_iteracija(self):
+        kod = 'するあいだ (いつわり) {\n  ひょうじ("ušao");\n}\nひょうじ("kraj");'
+        self.assertEqual(izlaz(kod), ["kraj"])
+
+    def test_while_sabira(self):
+        kod = ("せいすう zbir = 〇;\nせいすう i = 一;\nするあいだ (i <= 五) {\n"
+               "  zbir = zbir + i;\n  i = i + 一;\n}\nひょうじ(zbir);")
+        self.assertEqual(izlaz(kod), ["15"])
+
+    def test_for_sa_svim_delovima(self):
+        kod = "について (せいすう i = 〇; i < 三; i = i + 一) {\n  ひょうじ(i);\n}"
+        self.assertEqual(izlaz(kod), ["0", "1", "2"])
+
+    def test_for_bez_koraka(self):
+        kod = "について (せいすう i = 〇; i < 三;) {\n  ひょうじ(i);\n  i = i + 一;\n}"
+        self.assertEqual(izlaz(kod), ["0", "1", "2"])
+
+    def test_for_bez_zaglavlja_i_koraka(self):
+        kod = "せいすう i = 〇;\nについて (; i < 二;) {\n  ひょうじ(i);\n  i = i + 一;\n}"
+        self.assertEqual(izlaz(kod), ["0", "1"])
+
+    def test_for_sa_dodelom_umesto_deklaracije(self):
+        kod = ("せいすう i = 一;\nについて (i = 〇; i < 二; i = i + 一) {\n  ひょうじ(i);\n}\n"
+               "ひょうじ(i);")
+        self.assertEqual(izlaz(kod), ["0", "1", "2"])
+
+    def test_for_ugnjezdjen(self):
+        kod = ("について (せいすう i = 一; i <= 二; i = i + 一) {\n"
+               "  について (せいすう j = 一; j <= 二; j = j + 一) {\n"
+               "    ひょうじ(i * 十 + j);\n  }\n}")
+        self.assertEqual(izlaz(kod), ["11", "12", "21", "22"])
+
+    def test_for_ne_dira_istu_promenljivu_izvana(self):
+        kod = ("せいすう i = 七;\n"
+               "について (せいすう i = 〇; i < 二; i = i + 一) {\n  ひょうじ(i);\n}\n"
+               "ひょうじ(i);")
+        self.assertEqual(izlaz(kod), ["0", "1", "7"])
+
+    def test_for_deklaracija_u_telu_ne_dira_brojac(self):
+        kod = ("について (せいすう i = 〇; i < 二; i = i + 一) {\n"
+               "  せいすう i = 十;\n  ひょうじ(i);\n}")
+        self.assertEqual(izlaz(kod), ["10", "10"])
+
+    def test_for_promenljiva_iz_tela_je_bez_vrednosti_u_svakoj_iteraciji(self):
+        kod = ("について (せいすう i = 〇; i < 二; i = i + 一) {\n"
+               "  せいすう a;\n"
+               "  もし (i == 一) {\n    ひょうじ(a);\n  }\n"
+               "  a = 五;\n}")
+        poruka, redovi = greska_izvrsavanja(kod)
+        self.assertIn("'a' nema dodeljenu vrednost (red 4)", poruka)
+        self.assertEqual(redovi, [])
+
+
 class TestPromenljivihBezVrednosti(unittest.TestCase):
     def test_citanje_bez_vrednosti_je_greska(self):
         poruka, redovi = greska_izvrsavanja("せいすう a;\nひょうじ(a);")
@@ -190,6 +295,26 @@ class TestGresakaURacunu(unittest.TestCase):
         self.assertIn("Operator '-' ne radi sa vrednošću なし (red 2)", poruka)
         poruka, _ = greska_izvrsavanja("ぶーる b = なし;\nひょうじ(!b);")
         self.assertIn("Operator '!' ne radi sa vrednošću なし (red 2)", poruka)
+
+
+class TestNisiUUslovu(unittest.TestCase):
+    def test_nisi_kao_uslov_u_if(self):
+        kod = 'ぶーる b = なし;\nもし (b) {\n  ひょうじ("ušao");\n}\nひょうじ("kraj");'
+        poruka, redovi = greska_izvrsavanja(kod)
+        self.assertIn("Uslov u naredbi 'もし' ima vrednost なし (red 2)", poruka)
+        self.assertEqual(redovi, [])
+
+    def test_nisi_kao_uslov_u_while(self):
+        kod = ("ぶーる b = ただしい;\nせいすう i = 〇;\nするあいだ (b) {\n  ひょうじ(i);\n"
+               "  i = i + 一;\n  もし (i == 二) {\n    b = なし;\n  }\n}")
+        poruka, redovi = greska_izvrsavanja(kod)
+        self.assertIn("Uslov u naredbi 'するあいだ' ima vrednost なし (red 3)", poruka)
+        self.assertEqual(redovi, ["0", "1"])
+
+    def test_nisi_kao_uslov_u_for(self):
+        poruka, redovi = greska_izvrsavanja("ぶーる b = なし;\nについて (; b; ) {\n}")
+        self.assertIn("Uslov u naredbi 'について' ima vrednost なし (red 2)", poruka)
+        self.assertEqual(redovi, [])
 
 
 class TestPovezivanjaSaAnalizom(unittest.TestCase):
