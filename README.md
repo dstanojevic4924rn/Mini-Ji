@@ -2,25 +2,29 @@ MiniJI Japanski MiniC sa vizuelizacijom AST-a
 
 Kompajler i interpreter za podskup C jezika (MiniC) čije su ključne reči i tipovi
 podataka na japanskom (hiragana), a brojevi u tradicionalnom kanji zapisu.
+AST se izvozi u JSON i crta u pregledaču.
 Tim: Krstinja Kostić i Dimitrije Stanojević.
 Jezik implementacije: **Python 3** (testirano na 3.14), bez spoljnih biblioteka.
+Za crtanje stabla koristi se Mermaid.js u pregledaču.
 
 Stanje projekta
 
-Gotove su faze 1, 2, 3 i 4: leksička, sintaksna i semantička analiza, pa interpreter.
-Vizuelizacija AST-a (faza 5) još nije urađena.
-Ukupno 231 test prolazi (27 lexer, 40 parser, 72 semantička analiza,
-83 interpreter, 9 komandna linija).
+Gotove su sve planirane faze: leksička, sintaksna i semantička analiza, interpreter
+i vizuelizacija AST-a.
+Ukupno 244 testa prolaze (27 lexer, 40 parser, 72 semantička analiza,
+83 interpreter, 13 komandna linija, 9 izvoz AST-a).
 
 Struktura
 
-main.py             Analizira jedan fajl, izvršava ga i ispisuje greške
+main.py             Analizira jedan fajl, izvršava ga i ispisuje greške, a sa --ast izvozi AST
 tokeni.py           Token i Vrsta (vrste tokena)
 lexer.py            Leksička analiza: tekst koda u listu tokena
 cvorovi.py          Čvorovi AST-a (jezički neutralni, svaki nosi broj reda)
 parser.py           Sintaksna analiza: rekurzivni spust, gradi AST
 semanticka.py       Semantička analiza: tabela simbola i provera tipova
 interpreter.py      Izvršavanje: obilazi AST i računa vrednosti
+izvoz.py            Izvoz AST-a u JSON
+vizuelizacija/      Stranica koja crta stablo iz JSON datoteke (Mermaid.js)
 testovi/            Testovi (unittest)
 testovi/primeri/    Deset primera iz Project.md (.miniji) sa očekivanim izlazom (.out)
 testovi/greske/     Primeri programa sa po jednom greškom (.miniji), po fazama:
@@ -80,7 +84,14 @@ Ako program padne tokom izvršavanja, ispisuje se sve što je odštampano do gre
 pa poruka o grešci na stderr, a izlazni kod je 2.
 
 Izlazni kod je 0 kad je sve u redu, 2 kad ima grešaka ili je poziv pogrešan, a 1 kad
-fajl ne postoji.
+fajl ne postoji ili se izlazna datoteka ne može upisati.
+
+Izvoz AST-a u JSON datoteku, bez izvršavanja programa:
+
+  python3 main.py --ast stablo.json fajl.miniji
+
+Izvozi se stablo posle semantičke analize. Ako neka faza analize nađe grešku,
+datoteka se ne upisuje. Opcija --ast može da stoji i posle imena fajla.
 
 Primeri grešaka:
 
@@ -102,10 +113,12 @@ Jedan fajl sa testovima:
 Korišćenje iz koda:
 
   from main import analiziraj_kod, analiziraj_program, izvrsi_kod
+  from izvoz import json_tekst
 
   faza, poruke = analiziraj_kod("せいすう x = 十;")
   program, faza, poruke = analiziraj_program("せいすう x = 十;")
   faza, poruke, izlaz = izvrsi_kod("ひょうじ(十);")
+  tekst = json_tekst(program)
 
 Sve tri funkcije vraćaju fazu u kojoj je nađena greška ("leksicka", "sintaksna"
 ili "semanticka", odnosno None ako je sve u redu) i listu poruka.
@@ -113,6 +126,7 @@ analiziraj_program uz to vraća i AST posle semantičke analize, koji je None ak
 je bilo grešaka. izvrsi_kod izvršava program i vraća listu štampanih redova.
 Kod nje faza može biti i "izvrsavanje", ako program padne tokom izvršavanja,
 a izlaz tada sadrži redove odštampane do greške.
+json_tekst pretvara AST u JSON tekst, isti onakav kakav --ast upisuje.
 
 Sintaksna analiza
 
@@ -177,6 +191,56 @@ Greške pri izvršavanju, svaka sa brojem reda:
 - funkcija sa povratnim tipom se završila bez もどす
 - previše duboka rekurzija
 
+Vizuelizacija AST-a
+
+JSON datoteka nastaje iz stabla posle semantičke analize. Svaki čvor je rečnik sa
+poljem vrsta, u kom je ime klase iz cvorovi.py, i sa poljima te klase, uključujući
+red. Deca su ugnježđena na istom mestu kao u stablu, a liste su JSON liste.
+Tipovi su velikim slovima (INT, FLOAT, BOOL, CHAR, STRING, NULL, VOID), a vrednost
+literala je JSON broj, niska, true, false ili null.
+
+Za program せいすう x = 一; datoteka je:
+
+  {
+    "vrsta": "Program",
+    "stavke": [
+      {
+        "vrsta": "VarDecl",
+        "tip": "INT",
+        "ime": "x",
+        "inicijalizator": {
+          "vrsta": "Literal",
+          "tip": "INT",
+          "vrednost": 1,
+          "red": 1
+        },
+        "red": 1
+      }
+    ],
+    "red": 1
+  }
+
+Stablo crta web stranica vizuelizacija/index.html. Otvori se u pregledaču, izabere
+se JSON datoteka ili nalepi njen sadržaj, pa se pritisne "Nacrtaj".
+
+- Svaki čvor je polje sa imenom vrste, kraćim opisom sadržaja i brojem reda,
+  npr. VarDecl, INT x, red 1.
+- Boje razlikuju deklaracije, naredbe i izraze, a koren je siv. Legenda je na stranici.
+- Grana ka detetu nosi ime polja u kom dete stoji, npr. uslov ili inicijalizator.
+- Stablo se crta odozgo nadole ili sleva nadesno. Ako je šire od stranice, pojavljuje
+  se klizač.
+- "Preuzmi SVG" čuva crtež kao SVG sliku sa belom pozadinom, pa se može staviti u rad.
+  Slika se zove po izabranoj datoteci (npr. primer9.svg), a ako je JSON nalepljen, ast.svg.
+
+Stranica za crtanje koristi Mermaid.js, koji se učitava sa interneta (CDN), pa za
+crtanje treba veza. Za demonstraciju bez interneta dovoljno je ubaciti kopiju
+biblioteke pored stranice, bez izmene koda:
+
+  curl -o vizuelizacija/mermaid.min.js \
+    https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js
+
+Stranica prvo traži tu kopiju, pa CDN. Kopija nije u repozitorijumu.
+
 Poznata ograničenja
 
 - Nedostajući もどす na kraju funkcije se ne proverava pri analizi. Ako se funkcija
@@ -188,6 +252,8 @@ Poznata ograničenja
   čim se promenljiva upotrebi u računu.
 - Sva poređenja imaju isti prioritet, dok u C-u == i != imaju slabiji od < i srodnih.
   Zato se a == b < c čita kao (a == b) < c.
+- Bez interneta stranica crta samo ako je pored nje ubačena lokalna kopija Mermaid-a,
+  koja nije u repozitorijumu.
 
 Plan faza
 
@@ -195,4 +261,4 @@ Plan faza
 2.  Sintaksna analiza (rekurzivni spust, jezički neutralan AST) gotovo
 3.  Semantička analiza (tabela simbola, provera tipova) gotovo
 4.  Interpreter (tree-walk) gotovo
-5.  Vizuelizacija AST-a (JSON + Mermaid.js)
+5.  Vizuelizacija AST-a (JSON + Mermaid.js) gotovo

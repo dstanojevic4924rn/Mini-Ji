@@ -48,8 +48,12 @@
   <div id="stablo"></div>
 
   <script type="module">
-    // Mermaid.js sa CDN-a, zaključana glavna verzija.
-    const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+    // Mermaid.js, zaključana glavna verzija. Prvo se traži lokalna kopija pored stranice
+    // (mermaid.min.js), pa ona sa CDN-a. S lokalnom kopijom crtanje radi i bez interneta.
+    const MERMAID_ADRESE = [
+      "mermaid.min.js",
+      "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js",
+    ];
 
     // Boje po kategoriji čvora. Ista tabela hrani legendu na stranici i stilove u crtežu.
     const KATEGORIJE = [
@@ -74,7 +78,7 @@
     const stablo = document.getElementById("stablo");
     const preuzmi = document.getElementById("preuzmi");
 
-    let mermaid = null;       // učita se sa CDN-a kad prvi put zatreba
+    let mermaid = null;       // učita se kad prvi put zatreba, sa diska ili sa CDN-a
     let brojacCrtanja = 0;    // svako crtanje dobija svoje ime, da se crteži ne brkaju
     let imeIzvora = "ast";    // ime izabrane datoteke bez nastavka, za ime preuzetog SVG-a
 
@@ -197,12 +201,30 @@
       poruka.className = jeGreska ? "greska" : "";
     }
 
+    function dodajSkriptu(adresa) {
+      // Klasična skripta, a ne modul: modul sa diska neki pregledači (npr. Chrome) ne
+      // učitavaju kad je stranica otvorena iz fajla. Vraća da li je učitavanje uspelo.
+      return new Promise((resenje) => {
+        const skripta = document.createElement("script");
+        skripta.src = adresa;
+        skripta.onload = () => resenje(true);
+        skripta.onerror = () => {
+          skripta.remove();
+          resenje(false);
+        };
+        document.head.append(skripta);
+      });
+    }
+
     async function ucitajMermaid() {
       if (mermaid !== null) return mermaid;
-      try {
-        mermaid = (await import(MERMAID_URL)).default;
-      } catch (greska) {
-        throw new Error("Mermaid nije učitav sa CDN-a. Proveri vezu sa internetom.");
+      for (const adresa of MERMAID_ADRESE) {
+        if (await dodajSkriptu(adresa)) break;
+      }
+      mermaid = window.mermaid ?? null;
+      if (mermaid === null) {
+        throw new Error("Mermaid nije učitan sa CDN-a. Proveri vezu sa internetom " +
+          "ili ubaci mermaid.min.js pored stranice.");
       }
       mermaid.initialize({
         startOnLoad: false,
