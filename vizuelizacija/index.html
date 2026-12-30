@@ -9,11 +9,16 @@
     html { color-scheme: light; }
     body { margin: 2rem; background: #fff; color: #222; font-family: system-ui, sans-serif; }
     h1 { font-size: 1.4rem; }
-    textarea { display: block; width: 30rem; max-width: 100%; height: 9rem; font: 0.85rem monospace; }
-    button { margin-top: 0.6rem; padding: 0.4rem 1.2rem; font-size: 1rem; }
+    textarea { display: block; width: 30rem; max-width: 100%; height: 9rem;
+      font: 0.85rem monospace; }
+    .alatke { display: flex; flex-wrap: wrap; gap: 1.2rem; align-items: center; }
+    button, select { padding: 0.35rem 1rem; font-size: 1rem; }
     code { padding: 0 0.3rem; background: #f2f2f2; }
     #poruka { min-height: 1.4rem; }
     #poruka.greska { color: #b00020; }
+    .legendastavka { margin-right: 1.2rem; }
+    .kvadratic { display: inline-block; width: 0.9rem; height: 0.9rem; margin-right: 0.3rem;
+      border: 1px solid; vertical-align: middle; }
     /* Stablo drži svoju veličinu, a prevlači se kad je šire od stranice. */
     #stablo { overflow: auto; margin-top: 0.5rem; padding: 0.5rem; border: 1px solid #ddd; }
   </style>
@@ -26,27 +31,61 @@
   </p>
   <p><label>JSON datoteka <input type="file" id="datoteka" accept=".json"></label></p>
   <p>ili nalepi JSON:</p>
-  <textarea id="tekst" spellcheck="false" placeholder='{ "vrsta": "Program", "stavke": [] }'></textarea>
-  <button id="nacrtaj" type="button">Nacrtaj</button>
+  <textarea id="tekst" spellcheck="false"
+    placeholder='{ "vrsta": "Program", "stavke": [] }'></textarea>
+  <p class="alatke">
+    <button id="nacrtaj" type="button">Nacrtaj</button>
+    <label>Smer stabla
+      <select id="smer">
+        <option value="TD">odozgo nadole</option>
+        <option value="LR">sleva nadesno</option>
+      </select>
+    </label>
+    <button id="preuzmi" type="button" disabled>Preuzmi SVG</button>
+  </p>
   <p id="poruka"></p>
+  <p id="legenda" hidden></p>
   <div id="stablo"></div>
 
   <script type="module">
     // Mermaid.js sa CDN-a, zaključana glavna verzija.
     const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
 
+    // Boje po kategoriji čvora. Ista tabela hrani legendu na stranici i stilove u crtežu.
+    const KATEGORIJE = [
+      { naziv: "koren", fill: "#eeeeee", stroke: "#666666", vrste: ["Program"] },
+      { naziv: "deklaracije", fill: "#ffe8cc", stroke: "#d79b00",
+        vrste: ["FunctionDecl", "VarDecl"] },
+      { naziv: "naredbe", fill: "#dae8fc", stroke: "#6c8ebf",
+        vrste: ["Assign", "IfStmt", "WhileStmt", "ForStmt", "PrintStmt", "ReturnStmt", "Block"] },
+      { naziv: "izrazi", fill: "#d5e8d4", stroke: "#82b366",
+        vrste: ["BinaryExpr", "UnaryExpr", "Literal", "Variable", "CallExpr"] },
+    ];
+
+    // Vrste čvora kojima ime samo govori šta su, pa kraći opis nije potreban.
+    const BEZ_OPISA = new Set(["Program", "IfStmt", "WhileStmt", "ForStmt", "PrintStmt",
+      "ReturnStmt", "Block"]);
+
     const datoteka = document.getElementById("datoteka");
     const tekst = document.getElementById("tekst");
+    const smer = document.getElementById("smer");
     const poruka = document.getElementById("poruka");
+    const legenda = document.getElementById("legenda");
     const stablo = document.getElementById("stablo");
+    const preuzmi = document.getElementById("preuzmi");
 
     let mermaid = null;       // učita se sa CDN-a kad prvi put zatreba
     let brojacCrtanja = 0;    // svako crtanje dobija svoje ime, da se crteži ne brkaju
+    let imeIzvora = "ast";    // ime izabrane datoteke bez nastavka, za ime preuzetog SVG-a
 
     function jeCvor(nesto) {
       // Čvor je rečnik sa poljem vrsta. To nisu lista ni obična vrednost.
       return typeof nesto === "object" && nesto !== null && !Array.isArray(nesto) &&
         "vrsta" in nesto;
+    }
+
+    function kategorija(vrsta) {
+      return KATEGORIJE.find((grupa) => grupa.vrste.includes(vrsta)) ?? null;
     }
 
     function pobegni(vrednost) {
@@ -58,31 +97,83 @@
         .replaceAll('"', "#quot;");
     }
 
-    function natpis(cvor) {
-      // Prvi red je vrsta i broj reda, a drugi su obična polja, npr. "tip: INT, ime: a".
-      const detalji = [];
-      for (const [polje, vrednost] of Object.entries(cvor)) {
-        if (polje === "vrsta" || polje === "red") continue;
+    function tekstVrednosti(vrednost, tip) {
+      // true, false i null se pišu kao u jeziku, a float uvek sa decimalom.
+      if (vrednost === true) return "ただしい";
+      if (vrednost === false) return "いつわり";
+      if (vrednost === null) return "なし";
+      if (tip === "FLOAT" && Number.isInteger(vrednost)) return vrednost.toFixed(1);
+      return typeof vrednost === "string" ? '"' + vrednost + '"' : String(vrednost);
+    }
+
+    function opis(cvor) {
+      // Kratak opis sadržaja čvora, npr. potpis funkcije. Vraća prazan tekst ako ga nema.
+      switch (cvor.vrsta) {
+        case "FunctionDecl": {
+          const parametri = cvor.parametri.map(([tip, ime]) => tip + " " + ime).join(", ");
+          return cvor.povratni_tip + " " + cvor.ime + "(" + parametri + ")";
+        }
+        case "VarDecl":
+          return cvor.tip + " " + cvor.ime;
+        case "Assign":
+          return cvor.ime + " =";
+        case "BinaryExpr":
+        case "UnaryExpr":
+          return cvor.operator + " : " + cvor.tip;
+        case "Literal":
+          return cvor.tip + " " + tekstVrednosti(cvor.vrednost, cvor.tip);
+        case "Variable":
+          return cvor.ime + " : " + cvor.tip;
+        case "CallExpr":
+          return cvor.ime + "() : " + cvor.tip;
+        default:
+          return "";
+      }
+    }
+
+    function obicnaPolja(cvor) {
+      // Sva polja koja nisu čvorovi, kao rezerva za vrste kojih nema u funkciji opis.
+      const polja = [];
+      for (const [naziv, vrednost] of Object.entries(cvor)) {
+        if (naziv === "vrsta" || naziv === "red") continue;
         if (Array.isArray(vrednost)) {
           // Lista čvorova postaje grane, a lista običnih vrednosti, kao parametri, ostaje ovde.
           if (vrednost.some(jeCvor)) continue;
-          detalji.push(polje + ": " + vrednost.map(par => par.join(" ")).join(", "));
+          const delovi = vrednost.map((deo) => Array.isArray(deo) ? deo.join(" ") : deo);
+          polja.push(naziv + ": " + delovi.join(", "));
         } else if (!jeCvor(vrednost)) {
-          detalji.push(polje + ": " + vrednost);
+          polja.push(naziv + ": " + tekstVrednosti(vrednost));
         }
       }
-      const redovi = [pobegni(cvor.vrsta) + "<br/>red " + pobegni(cvor.red)];
-      if (detalji.length > 0) redovi.push(detalji.map(pobegni).join(", "));
+      return polja.join(", ");
+    }
+
+    function natpis(cvor) {
+      // Ime vrste, pa kraći opis ako ga ima, pa broj reda u izvornom kodu.
+      let sadrzaj = opis(cvor);
+      if (sadrzaj === "") {
+        sadrzaj = BEZ_OPISA.has(cvor.vrsta) ? "" : obicnaPolja(cvor);
+      }
+      const redovi = [pobegni(cvor.vrsta)];
+      if (sadrzaj !== "") redovi.push(pobegni(sadrzaj));
+      redovi.push("red " + pobegni(cvor.red));
       return redovi.join("<br/>");
     }
 
-    function mermaidTekst(koren) {
-      // Svaki čvor postaje polje, a grana ka detetu nosi ime polja u kom dete stoji.
-      const redovi = [];
+    function mermaidTekst(koren, smerCrtanja) {
+      // Svaki čvor postaje polje obojeno po kategoriji, a grana ka detetu nosi ime polja
+      // u kom dete stoji.
+      const redovi = ["flowchart " + smerCrtanja];
+      for (const grupa of KATEGORIJE) {
+        redovi.push("classDef " + grupa.naziv + " fill:" + grupa.fill +
+          ",stroke:" + grupa.stroke + ",color:#222222");
+      }
       let brojac = 0;
       function poseti(cvor, roditelj, uloga) {
         const id = "n" + brojac++;
-        redovi.push(id + '["' + natpis(cvor) + '"]');
+        const grupa = kategorija(cvor.vrsta);
+        const stil = grupa === null ? "" : ":::" + grupa.naziv;
+        redovi.push(id + '["' + natpis(cvor) + '"]' + stil);
         if (roditelj !== null) {
           redovi.push(roditelj + " -->|" + pobegni(uloga) + "| " + id);
         }
@@ -98,7 +189,7 @@
         }
       }
       poseti(koren, null, "");
-      return { tekst: "flowchart TD\n" + redovi.join("\n"), brojCvorova: brojac };
+      return { tekst: redovi.join("\n"), brojCvorova: brojac };
     }
 
     function prikaziPoruku(sadrzaj, jeGreska) {
@@ -116,8 +207,11 @@
       mermaid.initialize({
         startOnLoad: false,
         securityLevel: "strict",
-        // Stablo zadržava svoju veličinu i prevlači se, da velika stabla ne budu sitna.
-        flowchart: { useMaxWidth: false },
+        // Natpisi su običan SVG tekst, a ne HTML, da preuzeti crtež radi i u programima
+        // za pisanje i u alatima za slike. Mermaid to gleda na nivou celog crteža.
+        // Stablo zadržava veličinu i prevlači se.
+        htmlLabels: false,
+        flowchart: { useMaxWidth: false, htmlLabels: false },
         maxEdges: 10000,
       });
       return mermaid;
@@ -126,6 +220,7 @@
     async function nacrtaj() {
       prikaziPoruku("Crta se...");
       stablo.innerHTML = "";
+      preuzmi.disabled = true;
       try {
         let koren;
         try {
@@ -137,20 +232,63 @@
           throw new Error("JSON nema polje vrsta, pa nije izvezeno stablo.");
         }
         const biblioteka = await ucitajMermaid();
-        const opis = mermaidTekst(koren);
-        const crtez = await biblioteka.render("ast" + brojacCrtanja, opis.tekst);
+        const opisStabla = mermaidTekst(koren, smer.value);
+        const crtez = await biblioteka.render("ast" + brojacCrtanja, opisStabla.tekst);
         brojacCrtanja += 1;
         stablo.innerHTML = crtez.svg;
-        prikaziPoruku("Nacrtano. Čvorova: " + opis.brojCvorova + ".");
+        preuzmi.disabled = false;
+        legenda.hidden = false;
+        prikaziPoruku("Nacrtano. Čvorova: " + opisStabla.brojCvorova + ".");
       } catch (greska) {
         prikaziPoruku("Nije nacrtano: " + greska.message, true);
       }
     }
 
+    function preuzmiSvg() {
+      const svg = stablo.querySelector("svg");
+      if (svg === null) return;
+      // Kopija dobija belu pozadinu, da slika bude ista i u tamnom pregledaču.
+      const kopija = svg.cloneNode(true);
+      const pozadina = document.createElementNS("http://www.w3.org/2000/svg", "rect");
+      pozadina.setAttribute("width", "100%");
+      pozadina.setAttribute("height", "100%");
+      pozadina.setAttribute("fill", "#ffffff");
+      kopija.insertBefore(pozadina, kopija.firstChild);
+      const izvor = new XMLSerializer().serializeToString(kopija);
+      const datotekaSvg = new Blob(['<?xml version="1.0" encoding="UTF-8"?>\n' + izvor],
+        { type: "image/svg+xml;charset=utf-8" });
+      const adresa = URL.createObjectURL(datotekaSvg);
+      const veza = document.createElement("a");
+      veza.href = adresa;
+      veza.download = imeIzvora + ".svg";
+      document.body.appendChild(veza);
+      veza.click();
+      veza.remove();
+      // Adresa se pušta malo kasnije, da pregledač stigne da počne preuzimanje.
+      setTimeout(() => URL.revokeObjectURL(adresa), 1000);
+    }
+
+    // Legenda se pravi iz iste tabele boja koja boji i čvorove.
+    for (const grupa of KATEGORIJE) {
+      const stavka = document.createElement("span");
+      stavka.className = "legendastavka";
+      const kvadratic = document.createElement("span");
+      kvadratic.className = "kvadratic";
+      kvadratic.style.background = grupa.fill;
+      kvadratic.style.borderColor = grupa.stroke;
+      stavka.append(kvadratic, document.createTextNode(grupa.naziv));
+      legenda.append(stavka);
+    }
+
     document.getElementById("nacrtaj").addEventListener("click", nacrtaj);
+    preuzmi.addEventListener("click", preuzmiSvg);
+    smer.addEventListener("change", () => {
+      if (tekst.value.trim() !== "") nacrtaj();
+    });
     datoteka.addEventListener("change", async () => {
       const izabrana = datoteka.files[0];
       if (!izabrana) return;
+      imeIzvora = izabrana.name.replace(/\.json$/i, "");
       tekst.value = await izabrana.text();
       await nacrtaj();
     });
