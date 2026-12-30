@@ -7,19 +7,22 @@ Jezik implementacije: **Python 3** (testirano na 3.14), bez spoljnih biblioteka.
 
 Stanje projekta
 
-Gotove su faze 1, 2 i 3: leksička, sintaksna i semantička analiza.
-Interpreter (faza 4) i vizuelizacija AST-a (faza 5) još nisu urađeni.
-Ukupno 138 unit testova prolazi (26 lexer, 40 parser, 72 semantička analiza).
+Gotove su faze 1, 2, 3 i 4: leksička, sintaksna i semantička analiza, pa interpreter.
+Vizuelizacija AST-a (faza 5) još nije urađena.
+Ukupno 231 test prolazi (27 lexer, 40 parser, 72 semantička analiza,
+83 interpreter, 9 komandna linija).
 
 Struktura
 
-main.py             Pokreće sve tri faze nad jednim fajlom i ispisuje greške
+main.py             Analizira jedan fajl, izvršava ga i ispisuje greške
 tokeni.py           Token i Vrsta (vrste tokena)
 lexer.py            Leksička analiza: tekst koda u listu tokena
 cvorovi.py          Čvorovi AST-a (jezički neutralni, svaki nosi broj reda)
 parser.py           Sintaksna analiza: rekurzivni spust, gradi AST
 semanticka.py       Semantička analiza: tabela simbola i provera tipova
-testovi/            Unit testovi (unittest)
+interpreter.py      Izvršavanje: obilazi AST i računa vrednosti
+testovi/            Testovi (unittest)
+testovi/primeri/    Deset primera iz Project.md (.miniji) sa očekivanim izlazom (.out)
 testovi/greske/     Primeri programa sa po jednom greškom (.miniji), po fazama:
                     leks_ (leksičke), sint_ (sintaksne), sem_ (semantičke)
 
@@ -60,13 +63,24 @@ Primer programa
 
 Upotreba
 
-Provera jednog fajla kroz sve tri faze:
+Pokretanje programa:
 
   python3 main.py fajl.miniji
 
-Ako nema grešaka ispisuje se "sve faze prošle bez grešaka". Inače se ispisuje
+  python3 main.py testovi/primeri/primer9.miniji    ispisuje 120
+
+Program prvo prolazi kroz sve tri faze analize, pa se izvršava. Izlaz programa,
+ono što ispisuje ひょうじ, ide na stdout.
+
+Ako neka faza analize nađe grešku, program se ne izvršava. Na stderr se ispisuje
 faza u kojoj je greška nađena i poruke sa brojem reda, a izlazni kod je 2.
 Lexer i parser javljaju samo prvu grešku, a semantička analiza skuplja sve.
+
+Ako program padne tokom izvršavanja, ispisuje se sve što je odštampano do greške,
+pa poruka o grešci na stderr, a izlazni kod je 2.
+
+Izlazni kod je 0 kad je sve u redu, 2 kad ima grešaka, a 1 kad je pogrešan poziv
+ili fajl ne postoji.
 
 Primeri grešaka:
 
@@ -87,11 +101,18 @@ Jedan fajl sa testovima:
 
 Korišćenje iz koda:
 
-  from main import analiziraj_kod
-  faza, poruke = analiziraj_kod("せいすう x = 十;")
+  from main import analiziraj_kod, analiziraj_program, izvrsi_kod
 
-Funkcija vraća par: fazu u kojoj je nađena greška ("leksicka", "sintaksna" ili
-"semanticka", odnosno None ako je sve u redu) i listu poruka.
+  faza, poruke = analiziraj_kod("せいすう x = 十;")
+  program, faza, poruke = analiziraj_program("せいすう x = 十;")
+  faza, poruke, izlaz = izvrsi_kod("ひょうじ(十);")
+
+Sve tri funkcije vraćaju fazu u kojoj je nađena greška ("leksicka", "sintaksna"
+ili "semanticka", odnosno None ako je sve u redu) i listu poruka.
+analiziraj_program uz to vraća i AST posle semantičke analize, koji je None ako
+je bilo grešaka. izvrsi_kod izvršava program i vraća listu štampanih redova.
+Kod nje faza može biti i "izvrsavanje", ako program padne tokom izvršavanja,
+a izlaz tada sadrži redove odštampane do greške.
 
 Sintaksna analiza
 
@@ -104,7 +125,7 @@ Semantička analiza
 
 Prolazi kroz AST i za svaki tip čvora ima po jednu metodu. Tabela simbola je stek
 rečnika: svaki blok dobija svoj sloj, a parametri i lokalne promenljive funkcije
-dele isti sloj. Promenljiva iz petlje za nije vidljiva posle petlje.
+dele isti sloj. Promenljiva iz petlje について nije vidljiva posle petlje.
 Radi u dva prolaza, pa funkcije mogu da se pozivaju bez obzira na redosled.
 Svaki izraz u stablu posle analize ima upisan tip u polju tip (obogaćeni AST).
 
@@ -122,19 +143,56 @@ Pravila tipova:
 - ime ne može da se deklariše dva puta u istom bloku
 - void ne može da bude tip promenljive ni parametra
 
+Izvršavanje
+
+Tree-walk interpreter. Radi nad stablom posle semantičke analize, pa imena i tipove
+ne proverava ponovo, nego računa na to da su ispravni. Za svaki tip čvora ima po
+jednu metodu, isto kao semantička analiza. Okruženje je stek rečnika ime -> vrednost,
+istog oblika kao tabela simbola, pa su pravila vidljivosti ista.
+Interpreter ne štampa direktno, nego sakuplja redove u listu izlaz.
+
+Pravila izvršavanja:
+- naredbe na vrhu fajla se izvršavaju redom, a deklaracije funkcija se prikupljaju
+  unapred, pa funkcija može da se pozove i iznad svoje deklaracije
+- svaki poziv funkcije dobija nove slojeve, globalni i jedan za parametre i lokalne
+  promenljive, pa u funkciji se ne vide lokalne promenljive pozivaoca
+- もどす odmah završava funkciju, i kad se izvrši iz ugnježđenog bloka ili petlje
+- argumenti se računaju sleva nadesno
+- deljenje dva int broja odseca ka nuli kao u C-u, pa je -7 / 2 jednako -3; inače je
+  obično deljenje, a deljenje nulom je greška
+- int nema gornju granicu
+- int dodeljen float promenljivoj od čitanja je float, pa じっすう a = 二; pa ひょうじ(a);
+  ispisuje 2.0
+- && i || rade sa kraćim spojem kao u C-u: desni operand se ne računa kad levi već
+  odlučuje rezultat
+- promenljiva bez inicijalizatora nema vrednost dok joj se ne dodeli
+- ひょうじ ispisuje jedan red: bool kao ただしい, odnosno いつわり, なし kao なし,
+  a float kao u Pythonu (3.14, 2.0)
+- rekurzija je moguća do oko 2000 nivoa
+
+Greške pri izvršavanju, svaka sa brojem reda:
+- deljenje nulom
+- računanje, poređenje ili logika sa vrednošću なし, i なし kao uslov
+- čitanje promenljive kojoj još nije dodeljena vrednost
+- funkcija sa povratnim tipom se završila bez もどす
+- previše duboka rekurzija
+
 Poznata ograničenja
 
-- Nedostajući もどす na kraju funkcije se ne proverava.
+- Nedostajući もどす na kraju funkcije se ne proverava pri analizi. Ako se funkcija
+  sa povratnim tipom završi bez もどす, to je greška pri izvršavanju.
 - もじ se dobija samo iz stringa od tačno jednog znaka, nema posebnog znakovnog literala.
 - Zbog toga se もじ ne može poslati kao argument ni vratiti iz funkcije, a dva もじ
   ne mogu da se porede sa ==. To se može rešiti kasnije dodavanjem znakovnog literala.
-- なし može da završi u promenljivoj tipa せいすう, pa će interpreter morati da
-  prijavi grešku ako se takva promenljiva upotrebi u računu.
+- なし može da završi u promenljivoj tipa せいすう. Tada je to greška pri izvršavanju,
+  čim se promenljiva upotrebi u računu.
+- Sva poređenja imaju isti prioritet, dok u C-u == i != imaju slabiji od < i srodnih.
+  Zato se a == b < c čita kao (a == b) < c.
 
 Plan faza
 
 1.  Leksička analiza (lexer) gotovo
 2.  Sintaksna analiza (rekurzivni spust, jezički neutralan AST) gotovo
 3.  Semantička analiza (tabela simbola, provera tipova) gotovo
-4.  Interpreter (tree-walk)
+4.  Interpreter (tree-walk) gotovo
 5.  Vizuelizacija AST-a (JSON + Mermaid.js)
