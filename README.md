@@ -79,8 +79,8 @@ Lexer i parser javljaju samo prvu grešku, a semantička analiza skuplja sve.
 Ako program padne tokom izvršavanja, ispisuje se sve što je odštampano do greške,
 pa poruka o grešci na stderr, a izlazni kod je 2.
 
-Izlazni kod je 0 kad je sve u redu, 2 kad ima grešaka, a 1 kad je pogrešan poziv
-ili fajl ne postoji.
+Izlazni kod je 0 kad je sve u redu, 2 kad ima grešaka ili je poziv pogrešan, a 1 kad
+fajl ne postoji.
 
 Primeri grešaka:
 

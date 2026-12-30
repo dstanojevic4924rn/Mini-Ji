@@ -1,6 +1,8 @@
+import argparse
 import sys
 
 from interpreter import GreskaIzvrsavanja, Interpreter
+from izvoz import json_tekst
 from lexer import GreskaLeksickeAnalize, Lexer
 from parser import GreskaSintaksneAnalize, Parser
 from semanticka import SemantickiAnalizator
@@ -58,16 +60,41 @@ def izvrsi_kod(kod: str):
     return None, [], interpreter.izlaz
 
 
+def stampaj_greske(faza, poruke):
+    print(f"GREŠKE ({NAZIVI_FAZA[faza]}):", file=sys.stderr)
+    for poruka in poruke:
+        print(f"  {poruka}", file=sys.stderr)
+    sys.exit(2)
+
+
 def main():
-    if len(sys.argv) != 2:
-        print("Upotreba: python3 main.py <fajl.miniji>", file=sys.stderr)
-        sys.exit(1)
+    parser = argparse.ArgumentParser(
+        description="Analizira MiniJI program iz datoteke, pa ga izvršava.")
+    parser.add_argument("fajl", help="datoteka sa MiniJI kodom")
+    parser.add_argument("--ast", metavar="IZLAZ",
+                        help="izvezi AST u JSON datoteku i ne izvršavaj program")
+    argumenti = parser.parse_args()
+
     try:
-        with open(sys.argv[1], encoding="utf-8") as f:
+        with open(argumenti.fajl, encoding="utf-8") as f:
             kod = f.read()
     except FileNotFoundError:
-        print(f"Fajl ne postoji: {sys.argv[1]}", file=sys.stderr)
+        print(f"Fajl ne postoji: {argumenti.fajl}", file=sys.stderr)
         sys.exit(1)
+
+    if argumenti.ast is not None:
+        # Izvoz traži samo analizu, pa se izvozi i program koji bi pao pri izvršavanju.
+        program, faza, poruke = analiziraj_program(kod)
+        if faza is not None:
+            stampaj_greske(faza, poruke)
+        try:
+            with open(argumenti.ast, "w", encoding="utf-8") as f:
+                f.write(json_tekst(program))
+        except OSError as greska:
+            print(f"Izlaz nije moguće upisati: {argumenti.ast} ({greska.strerror})",
+                  file=sys.stderr)
+            sys.exit(1)
+        return
 
     faza, poruke, izlaz = izvrsi_kod(kod)
     # Izlaz programa se štampa i kad program padne, jer je do greške stvarno odštampan.
@@ -75,12 +102,8 @@ def main():
     for red in izlaz:
         print(red)
     sys.stdout.flush()
-    if faza is None:
-        return
-    print(f"GREŠKE ({NAZIVI_FAZA[faza]}):", file=sys.stderr)
-    for poruka in poruke:
-        print(f"  {poruka}", file=sys.stderr)
-    sys.exit(2)
+    if faza is not None:
+        stampaj_greske(faza, poruke)
 
 
 if __name__ == "__main__":

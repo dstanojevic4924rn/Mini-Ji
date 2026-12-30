@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -61,21 +62,54 @@ class TestKomandneLinije(unittest.TestCase):
         self.assertIn("Deljenje nulom (red 2)", proces.stderr)
 
     def test_bez_argumenata(self):
+        # argparse za pogrešan poziv vraća kod 2, a ne 1.
         proces = pokreni()
-        self.assertEqual(proces.returncode, 1)
+        self.assertEqual(proces.returncode, 2)
         self.assertEqual(proces.stdout, "")
-        self.assertIn("Upotreba", proces.stderr)
+        self.assertIn("usage:", proces.stderr)
 
     def test_previse_argumenata(self):
         proces = pokreni("a.miniji", "b.miniji")
-        self.assertEqual(proces.returncode, 1)
-        self.assertIn("Upotreba", proces.stderr)
+        self.assertEqual(proces.returncode, 2)
+        self.assertIn("usage:", proces.stderr)
 
     def test_nepostojeci_fajl(self):
         proces = pokreni(Path(self.folder.name) / "nema.miniji")
         self.assertEqual(proces.returncode, 1)
         self.assertEqual(proces.stdout, "")
         self.assertIn("Fajl ne postoji", proces.stderr)
+
+    def test_ast_upisuje_json_bez_izvrsavanja(self):
+        # Program bi pao pri izvršavanju, ali --ast radi samo analizu.
+        putanja = self.napisi('ひょうじ("pre");\nせいすう a = 一 / 〇;\n')
+        izlaz = Path(self.folder.name) / "stablo.json"
+        proces = pokreni("--ast", izlaz, putanja)
+        self.assertEqual(proces.returncode, 0, proces.stderr)
+        self.assertEqual(proces.stdout, "")
+        self.assertEqual(proces.stderr, "")
+        ucitan = json.loads(izlaz.read_text(encoding="utf-8"))
+        self.assertEqual(ucitan["vrsta"], "Program")
+        self.assertEqual(ucitan["stavke"][1]["inicijalizator"]["tip"], "INT")
+
+    def test_ast_moze_i_posle_imena_fajla(self):
+        izlaz = Path(self.folder.name) / "stablo.json"
+        proces = pokreni(self.napisi("せいすう a = 一;"), "--ast", izlaz)
+        self.assertEqual(proces.returncode, 0, proces.stderr)
+        self.assertTrue(izlaz.exists())
+
+    def test_ast_za_program_sa_greskom_u_analizi(self):
+        izlaz = Path(self.folder.name) / "stablo.json"
+        proces = pokreni("--ast", izlaz, self.napisi("せいすう a = b;\n"))
+        self.assertEqual(proces.returncode, 2)
+        self.assertIn("GREŠKE (Semantička analiza):", proces.stderr)
+        self.assertFalse(izlaz.exists())
+
+    def test_ast_u_nepostojeci_folder(self):
+        putanja = self.napisi("せいすう a = 一;")
+        izlaz = Path(self.folder.name) / "nema" / "stablo.json"
+        proces = pokreni("--ast", izlaz, putanja)
+        self.assertEqual(proces.returncode, 1)
+        self.assertIn("Izlaz nije moguće upisati", proces.stderr)
 
 
 class TestDesetPrimera(unittest.TestCase):

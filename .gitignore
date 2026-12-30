@@ -9,3 +9,6 @@ __pycache__/
 
 # Office lock files
 .~lock.*#
+
+# Exported AST
+*.json
