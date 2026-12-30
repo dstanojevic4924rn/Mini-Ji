@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="sr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>MiniJI: vizuelizacija AST-a</title>
+  <style>
+    /* Boje su određene, da stranica bude čitka i u tamnom režimu pregledača. */
+    html { color-scheme: light; }
+    body { margin: 2rem; background: #fff; color: #222; font-family: system-ui, sans-serif; }
+    h1 { font-size: 1.4rem; }
+    textarea { display: block; width: 30rem; max-width: 100%; height: 9rem; font: 0.85rem monospace; }
+    button { margin-top: 0.6rem; padding: 0.4rem 1.2rem; font-size: 1rem; }
+    code { padding: 0 0.3rem; background: #f2f2f2; }
+    #poruka { min-height: 1.4rem; }
+    #poruka.greska { color: #b00020; }
+    /* Stablo drži svoju veličinu, a prevlači se kad je šire od stranice. */
+    #stablo { overflow: auto; margin-top: 0.5rem; padding: 0.5rem; border: 1px solid #ddd; }
+  </style>
+</head>
+<body>
+  <h1>MiniJI: vizuelizacija AST-a</h1>
+  <p>
+    Stablo se izvozi sa <code>python3 main.py --ast stablo.json fajl.miniji</code>.
+    Zatim se ta datoteka izabere ovde ili se njen sadržaj nalepi.
+  </p>
+  <p><label>JSON datoteka <input type="file" id="datoteka" accept=".json"></label></p>
+  <p>ili nalepi JSON:</p>
+  <textarea id="tekst" spellcheck="false" placeholder='{ "vrsta": "Program", "stavke": [] }'></textarea>
+  <button id="nacrtaj" type="button">Nacrtaj</button>
+  <p id="poruka"></p>
+  <div id="stablo"></div>
+
+  <script type="module">
+    // Mermaid.js sa CDN-a, zaključana glavna verzija.
+    const MERMAID_URL = "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+
+    const datoteka = document.getElementById("datoteka");
+    const tekst = document.getElementById("tekst");
+    const poruka = document.getElementById("poruka");
+    const stablo = document.getElementById("stablo");
+
+    let mermaid = null;       // učita se sa CDN-a kad prvi put zatreba
+    let brojacCrtanja = 0;    // svako crtanje dobija svoje ime, da se crteži ne brkaju
+
+    function jeCvor(nesto) {
+      // Čvor je rečnik sa poljem vrsta. To nisu lista ni obična vrednost.
+      return typeof nesto === "object" && nesto !== null && !Array.isArray(nesto) &&
+        "vrsta" in nesto;
+    }
+
+    function pobegni(vrednost) {
+      // Mermaid ove znakove tumači posebno u natpisima, pa se zamenjuju svojim kodovima.
+      return String(vrednost)
+        .replaceAll("&", "#amp;")
+        .replaceAll("<", "#lt;")
+        .replaceAll(">", "#gt;")
+        .replaceAll('"', "#quot;");
+    }
+
+    function natpis(cvor) {
+      // Prvi red je vrsta i broj reda, a drugi su obična polja, npr. "tip: INT, ime: a".
+      const detalji = [];
+      for (const [polje, vrednost] of Object.entries(cvor)) {
+        if (polje === "vrsta" || polje === "red") continue;
+        if (Array.isArray(vrednost)) {
+          // Lista čvorova postaje grane, a lista običnih vrednosti, kao parametri, ostaje ovde.
+          if (vrednost.some(jeCvor)) continue;
+          detalji.push(polje + ": " + vrednost.map(par => par.join(" ")).join(", "));
+        } else if (!jeCvor(vrednost)) {
+          detalji.push(polje + ": " + vrednost);
+        }
+      }
+      const redovi = [pobegni(cvor.vrsta) + "<br/>red " + pobegni(cvor.red)];
+      if (detalji.length > 0) redovi.push(detalji.map(pobegni).join(", "));
+      return redovi.join("<br/>");
+    }
+
+    function mermaidTekst(koren) {
+      // Svaki čvor postaje polje, a grana ka detetu nosi ime polja u kom dete stoji.
+      const redovi = [];
+      let brojac = 0;
+      function poseti(cvor, roditelj, uloga) {
+        const id = "n" + brojac++;
+        redovi.push(id + '["' + natpis(cvor) + '"]');
+        if (roditelj !== null) {
+          redovi.push(roditelj + " -->|" + pobegni(uloga) + "| " + id);
+        }
+        for (const [polje, vrednost] of Object.entries(cvor)) {
+          if (polje === "vrsta") continue;
+          const deca = Array.isArray(vrednost) ? vrednost : [vrednost];
+          deca.forEach((deo, i) => {
+            if (jeCvor(deo)) {
+              // Kod liste sa više čvorova uloga nosi i mesto u listi, npr. "naredbe 1".
+              poseti(deo, id, deca.length > 1 ? polje + " " + i : polje);
+            }
+          });
+        }
+      }
+      poseti(koren, null, "");
+      return { tekst: "flowchart TD\n" + redovi.join("\n"), brojCvorova: brojac };
+    }
+
+    function prikaziPoruku(sadrzaj, jeGreska) {
+      poruka.textContent = sadrzaj;
+      poruka.className = jeGreska ? "greska" : "";
+    }
+
+    async function ucitajMermaid() {
+      if (mermaid !== null) return mermaid;
+      try {
+        mermaid = (await import(MERMAID_URL)).default;
+      } catch (greska) {
+        throw new Error("Mermaid nije učitav sa CDN-a. Proveri vezu sa internetom.");
+      }
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: "strict",
+        // Stablo zadržava svoju veličinu i prevlači se, da velika stabla ne budu sitna.
+        flowchart: { useMaxWidth: false },
+        maxEdges: 10000,
+      });
+      return mermaid;
+    }
+
+    async function nacrtaj() {
+      prikaziPoruku("Crta se...");
+      stablo.innerHTML = "";
+      try {
+        let koren;
+        try {
+          koren = JSON.parse(tekst.value);
+        } catch (greska) {
+          throw new Error("JSON nije ispravan. " + greska.message);
+        }
+        if (!jeCvor(koren)) {
+          throw new Error("JSON nema polje vrsta, pa nije izvezeno stablo.");
+        }
+        const biblioteka = await ucitajMermaid();
+        const opis = mermaidTekst(koren);
+        const crtez = await biblioteka.render("ast" + brojacCrtanja, opis.tekst);
+        brojacCrtanja += 1;
+        stablo.innerHTML = crtez.svg;
+        prikaziPoruku("Nacrtano. Čvorova: " + opis.brojCvorova + ".");
+      } catch (greska) {
+        prikaziPoruku("Nije nacrtano: " + greska.message, true);
+      }
+    }
+
+    document.getElementById("nacrtaj").addEventListener("click", nacrtaj);
+    datoteka.addEventListener("change", async () => {
+      const izabrana = datoteka.files[0];
+      if (!izabrana) return;
+      tekst.value = await izabrana.text();
+      await nacrtaj();
+    });
+  </script>
+</body>
+</html>
